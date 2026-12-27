@@ -22,6 +22,12 @@ def test_predict_ok(client):
     assert set(r.json()["probabilities"]) == {"HC", "AD"}
 
 
+def test_predict_includes_analysis(client):
+    a = client.post("/predict", files={"file": ("a.wav", make_wav_bytes(3), "audio/wav")}).json()["analysis"]
+    assert {c["key"] for c in a["quality"]["checks"]} >= {"snr", "duration", "clipping", "format"}
+    assert a["profile"] is None          # el tono de prueba es continuo: no hay voz distinguible del fondo
+
+
 def test_bad_extension(client):
     assert client.post("/predict", files={"file": ("a.txt", b"x", "text/plain")}).status_code == 415
 

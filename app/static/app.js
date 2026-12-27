@@ -3,6 +3,8 @@ import RecordPlugin from "./vendor/wavesurfer-7.12.12/record.esm.js";
 
 const $ = (id) => document.getElementById(id);
 let blob = null;
+const SECTIONS = ["quality", "result", "profile", "error"];
+const hideResults = () => { SECTIONS.forEach((id) => { $(id).hidden = true; }); $("pauses").innerHTML = ""; };
 
 fetch("/health").then(r => r.json()).then(h => { $("stub").hidden = !h.stub; }).catch(() => {});
 
@@ -28,7 +30,7 @@ function setBlob(b, name) {
   blob = b; blob.fname = name;
   ws.loadBlob(b);
   $("play").disabled = false; $("send").disabled = false;
-  $("result").hidden = true; $("error").hidden = true;
+  hideResults();
 }
 
 $("file").onchange = (e) => { const f = e.target.files[0]; if (f) setBlob(f, f.name); };
@@ -43,7 +45,7 @@ rec.on("record-end", (b) => {
 $("rec").onclick = async () => {
   if (rec.isRecording()) { rec.stopRecording(); return; }
   ws.pause(); ws.empty();
-  $("play").disabled = true; $("send").disabled = true; $("result").hidden = true; $("error").hidden = true;
+  $("play").disabled = true; $("send").disabled = true; hideResults();
   try {
     await rec.startRecording();
     $("rec").textContent = "■ Detener"; $("rec").classList.add("recording"); $("file").disabled = true;
@@ -73,10 +75,83 @@ function renderResult(j) {
       solo si llega a ese valor.</small>`;
 }
 
+// ---- Calidad de la grabación y perfil de lectura: mediciones de la señal, independientes del modelo ----
+
+function renderQuality(q) {
+  const bad = q.checks.filter((c) => !c.ok);
+  const item = (c) => `<li><span class="${c.ok ? "good" : ""}" aria-label="${c.ok ? "Correcto" : "Aviso"}">${c.ok ? "✓" : "⚠"}</span>
+    <span>${c.label}</span><span>${c.value}</span>${c.ok ? "" : `<span class="msg">${c.message}</span>`}</li>`;
+  const head = q.ok
+    ? `<p>No se detectaron problemas. La grabación es comparable con las del corpus en los aspectos medidos.</p>`
+    : `<p class="warnbox"><b>Interpretar con cautela.</b> ${bad.length === 1 ? "Un aspecto" : bad.length + " aspectos"} de la
+        grabación se ${bad.length === 1 ? "aparta" : "apartan"} de los datos con los que se entrenó el modelo.</p>`;
+  return `<h3>Calidad de la grabación</h3>${head}
+    <ul class="checks">${bad.map(item).join("")}</ul>
+    <details><summary class="note">Ver los aspectos sin avisos</summary>
+      <ul class="checks">${q.checks.filter((c) => c.ok).map(item).join("")}</ul></details>`;
+}
+
+function fmtMetric(m, v) {
+  const x = m.unit === "%" ? v * 100 : v;
+  return x.toFixed(m.digits) + (m.unit ? " " + m.unit : "");
+}
+
+function renderMetric(m) {
+  const max = Math.max(m.value, m.ref.HC.p95, m.ref.AD.p95) * 1.03;
+  const pos = (v) => (v / max * 100).toFixed(2) + "%";
+  const lane = (g) => {
+    const r = m.ref[g];
+    return `<div class="lane ${g.toLowerCase()}"><span>${g}</span>
+      <i style="left:${pos(r.p5)};width:${pos(r.p95 - r.p5)}"></i>
+      <i class="iqr" style="left:${pos(r.p25)};width:${pos(r.p75 - r.p25)}"></i>
+      <i class="med" style="left:${pos(r.p50)}"></i></div>`;
+  };
+  // La tabla de referencia solo guarda los percentiles 5 a 95: en las colas se informa la cota.
+  const p = m.pct_hc;
+  const cmp = p <= 5 ? "Entre el 5% más bajo de los controles" : p >= 95 ? "Entre el 5% más alto de los controles"
+    : `Percentil ${p} de los controles`;
+  const tip = ["HC", "AD"].map((g) => `${g}: mediana ${fmtMetric(m, m.ref[g].p50)}`).join(" · ");
+  return `<div class="metric"><div>${m.label}<br><b>${fmtMetric(m, m.value)}</b><small>${cmp}</small></div>
+    <div class="strip" tabindex="0" aria-label="${m.label}: ${fmtMetric(m, m.value)}. ${tip}"><div class="tip">${tip}</div>
+      <div class="lanes">${lane("HC")}${lane("AD")}<div class="you-line" style="left:${pos(m.value)}"></div></div></div></div>`;
+}
+
+function renderProfile(p) {
+  const row = (m) => `<tr><td>${m.label}</td><td>${fmtMetric(m, m.value)}</td>${["HC", "AD"].map((g) =>
+    `<td>${fmtMetric(m, m.ref[g].p50)}</td><td>${fmtMetric(m, m.ref[g].p5)} a ${fmtMetric(m, m.ref[g].p95)}</td>`).join("")}</tr>`;
+  const longest = [...p.pauses].sort((a, b) => (b.end - b.start) - (a.end - a.start)).slice(0, 3);
+  return `<h3>Perfil de lectura</h3>
+    <p class="note">Mediciones directas de la señal. Son independientes del modelo y no explican su resultado. Tampoco indican
+      por sí solas la presencia de la enfermedad, porque los dos grupos se superponen.</p>
+    ${longest.length ? `<div class="row"><span class="note">Escuchar las pausas más largas</span>${longest.map((x) =>
+      `<button class="chip" data-t="${x.start}">${fmt(x.start)} (${(x.end - x.start).toFixed(1)} s)</button>`).join("")}</div>` : ""}
+    <div class="legend"><span><i class="you"></i>Esta grabación</span>
+      <span><i style="background:var(--hc)"></i>Controles sanos (HC, n=${p.n_ref.HC})</span>
+      <span><i style="background:var(--ad)"></i>Pacientes (AD, n=${p.n_ref.AD})</span></div>
+    ${p.metrics.map(renderMetric).join("")}
+    <p class="note">La barra gruesa abarca la mitad central de cada grupo, la fina del percentil 5 al 95 y el corte marca la
+      mediana. Se cuentan como pausas los silencios de al menos 0.15 s entre dos tramos de habla. Los valores no están
+      ajustados por edad, y los pacientes del corpus son en promedio unos cuatro años mayores que los controles.</p>
+    <details><summary class="note">Ver como tabla</summary><div class="tablewrap"><table>
+      <thead><tr><th>Medida</th><th>Grabación</th><th>HC mediana</th><th>HC P5 a P95</th><th>AD mediana</th><th>AD P5 a P95</th></tr></thead>
+      <tbody>${p.metrics.map(row).join("")}</tbody></table></div></details>`;
+}
+
+function markPauses(p, total) {
+  const cut = [...p.pauses].map((x) => x.end - x.start).sort((a, b) => b - a)[2] ?? 0;
+  $("pauses").innerHTML = p.pauses.map((x) => `<i class="${x.end - x.start >= cut ? "top" : ""}"
+    style="left:${x.start / total * 100}%;width:${(x.end - x.start) / total * 100}%"></i>`).join("");
+}
+
+$("profile").onclick = (e) => {
+  const b = e.target.closest("[data-t]");
+  if (b) { ws.setTime(Math.max(0, b.dataset.t - 1)); ws.play(); }      // desde 1 s antes de la pausa
+};
+
 function showError(msg) { $("error").textContent = msg; $("error").hidden = false; }
 
 $("send").onclick = async () => {
-  $("send").disabled = true; $("send").textContent = "Analizando… (puede tardar)"; $("error").hidden = true;
+  $("send").disabled = true; $("send").textContent = "Analizando… (puede tardar)"; hideResults();
   try {
     const fd = new FormData(); fd.append("file", blob, blob.fname);
     const r = await fetch("/predict", { method: "POST", body: fd });
@@ -84,6 +159,12 @@ $("send").onclick = async () => {
     if (!r.ok) throw new Error(j.detail || r.statusText);
     $("result").innerHTML = renderResult(j);
     $("result").hidden = false;
+    const a = j.analysis;
+    if (a) { $("quality").innerHTML = renderQuality(a.quality); $("quality").hidden = false; }
+    if (a?.profile) {
+      $("profile").innerHTML = renderProfile(a.profile); $("profile").hidden = false;
+      markPauses(a.profile, j.duration_s);
+    }
   } catch (e) { showError(e.message); }
   finally { $("send").disabled = false; $("send").textContent = "Analizar"; }
 };

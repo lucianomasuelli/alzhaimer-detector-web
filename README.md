@@ -18,7 +18,8 @@ la lectura del primer párrafo del Quijote y devuelve la predicción AD vs HC de
 
 ```
 inference/   pipeline testeable sin FastAPI: audio.py (ffmpeg→mono 16 kHz), encoder.py (XLS-R + media/std por capa),
-             head.py (cabeza vendoreada), predictor.py (Predictor), registry.py, config.py (ModelSpec)
+             head.py (cabeza vendoreada), predictor.py (Predictor), profile.py (calidad y perfil de lectura), registry.py,
+             config.py (ModelSpec)
 app/         FastAPI: GET /health, POST /predict, frontend estático (HTML/JS plano)
 scripts/     check_parity, check_head_vs_research, benchmark, audio_durations, export_head
 tests/       pytest (sin red: encoder XLS-R aleatorio diminuto)
@@ -28,6 +29,23 @@ Pipeline (replica `modules/preprocess/extract_pooled_features.py`): bytes → so
 canales → `librosa.resample` a 16 kHz → `Wav2Vec2FeatureExtractor` → XLS-R fp32, `output_hidden_states` →
 media y desvío poblacional por capa `(49, 2, 1280)` → cabeza (z-score con `mu/sd` del checkpoint, suma ponderada
 de capas, MLP) → `sigmoid` = P(AD). Audio completo en una pasada (sin chunking). Los audios nunca se escriben a disco.
+
+## Calidad de la grabación y perfil de lectura
+
+`inference/profile.py` mide la señal con las definiciones del estudio A1 de la tesina y `/predict` lo devuelve en
+`analysis`. Es independiente del modelo y no explica su puntaje.
+
+- `quality`: voz detectada, duración, SNR, ruido, nivel, saturación y formato. Los límites son percentiles del corpus
+  (AD y HC juntos): 5 o 95 según el lado, y 99 para la saturación. Por construcción, el 18.6% de las grabaciones del
+  propio corpus recibe algún aviso. Un aviso no bloquea el resultado. La lectura incompleta solo se sospecha por la
+  duración, porque no hay transcripción.
+- `profile`: duración, tiempo de habla y pausas, comparados con los percentiles de HC (n=195) y AD (n=74), sin ajustar
+  por edad. Es `null` si no se detecta voz.
+
+```bash
+python scripts/build_reference.py features.csv           # regenera inference/reference_ivanova.json (solo agregados)
+python scripts/check_profile_vs_research.py RUTA_REPO     # misma medición que channel_timing_control.py (rama mendieta)
+```
 
 ## Uso local
 

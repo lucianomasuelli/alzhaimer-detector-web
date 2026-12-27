@@ -26,12 +26,14 @@
   </div>
   <div class="row player">
     <button id="play" class="icon" disabled aria-label="Reproducir">▶</button>
-    <div id="wave"></div>
+    <div id="wave"><div id="pauses" aria-hidden="true"></div></div>
     <span id="time"></span>
     <button id="send" disabled>Analizar</button>
   </div>
 
-  <div id="result" hidden></div>
+  <section id="quality" class="card" hidden></section>
+  <div id="result" class="card" hidden></div>
+  <section id="profile" class="card" hidden></section>
   <p id="error" class="error" hidden></p>
 </main>
 <script type="module" src="/static/app.js"></script>

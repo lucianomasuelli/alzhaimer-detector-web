@@ -10,6 +10,7 @@ from .audio import decode_audio, validate_duration
 from .config import ModelSpec
 from .encoder import XlsrEncoder
 from .head import FrozenFeatureHead
+from .profile import analyze, source_format
 
 
 @dataclass
@@ -20,6 +21,7 @@ class Prediction:
     duration_s: float
     model: str
     stub: bool
+    analysis: dict | None = None    # calidad y perfil de lectura (profile.py), ajenos al modelo
 
     def to_dict(self):
         return asdict(self)
@@ -58,7 +60,10 @@ class Predictor:
                           self.spec.threshold, dur, self.spec.name, self.stub)
 
     def predict_bytes(self, data: bytes) -> Prediction:
-        return self.predict_wave(decode_audio(data, self.spec.sample_rate))
+        wave = decode_audio(data, self.spec.sample_rate)
+        pred = self.predict_wave(wave)
+        pred.analysis = analyze(wave, self.spec.sample_rate, source_format(data))
+        return pred
 
     def predict_path(self, path: str | Path) -> Prediction:
         return self.predict_bytes(Path(path).read_bytes())
