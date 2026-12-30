@@ -41,6 +41,8 @@ curl -F file=@lectura.wav localhost:7860/predict
 Sin checkpoint, la cabeza tiene **pesos aleatorios** (`"stub": true` en la respuesta y banner en la UI).
 Con checkpoint: `MODEL_REPO=usuario/alzheimer-head` (repo del HF Hub con `head.pth` + `config.json`,
 `MODEL_REVISION` para fijar el commit) o `MODEL_CONFIG=config.json MODEL_HEAD=head.pth` locales.
+Estas variables también se pueden definir en un archivo `.env` en la raíz del repo, que la app carga al iniciar
+(las del entorno tienen prioridad; `MODEL_REPO= uvicorn ...` fuerza el modo stub).
 Otras variables: `MAX_UPLOAD_MB` (25), `TRUNCATE_ENCODER` (ver abajo).
 
 ### Encoder recortado (opcional)

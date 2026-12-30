@@ -1,4 +1,10 @@
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# .env en la raiz del repo (opcional); las variables ya definidas en el entorno tienen prioridad
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 MODEL_REPO = os.getenv("MODEL_REPO", "")            # repo HF con head.pth + config.json; vacio = stub
 MODEL_REVISION = os.getenv("MODEL_REVISION", "main")
