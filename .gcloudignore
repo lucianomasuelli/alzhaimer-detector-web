@@ -1,0 +1,11 @@
+# Sin este archivo gcloud usa .gitignore y no sube head.pth
+.git
+.venv
+tests
+scripts/*
+!scripts/bake_encoder.py
+out_e1_early/*
+!out_e1_early/config.json
+!out_e1_early/head.pth
+**/__pycache__
+**/*.pyc

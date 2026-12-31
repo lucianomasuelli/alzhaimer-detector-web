@@ -29,6 +29,8 @@ def load_default_predictor():
         head = settings.MODEL_HEAD or None
     if settings.TRUNCATE_ENCODER:
         spec.truncate_encoder = settings.TRUNCATE_ENCODER == "1"
+    if settings.ENCODER_PATH:
+        spec.encoder_id = settings.ENCODER_PATH
     return get_predictor(spec, head)
 
 

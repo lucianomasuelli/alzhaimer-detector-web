@@ -59,7 +59,7 @@ curl -F file=@lectura.wav localhost:7860/predict
 Sin checkpoint, la cabeza tiene **pesos aleatorios** (`"stub": true` en la respuesta y banner en la UI).
 Con checkpoint: `MODEL_REPO=usuario/alzheimer-head` (repo del HF Hub con `head.pth` + `config.json`,
 `MODEL_REVISION` para fijar el commit) o `MODEL_CONFIG=config.json MODEL_HEAD=head.pth` locales.
-Otras variables: `MAX_UPLOAD_MB` (25), `TRUNCATE_ENCODER` (ver abajo).
+Otras variables: `MAX_UPLOAD_MB` (25), `ENCODER_PATH` (encoder local de `scripts/bake_encoder.py`), `TRUNCATE_ENCODER` (ver abajo).
 
 ### Encoder recortado (opcional)
 
@@ -109,14 +109,31 @@ python scripts/benchmark.py --durations 10 30 60 --repeats 3     # modelo real; 
 RTF (tiempo de proceso / duración del audio), memoria pico, parámetros y tiempo de carga. Escribe `summary.md`
 y `per_file.csv`. Smoke test: `python scripts/compare_inference.py --tiny --out /tmp/ci`.
 
+## Deploy en Google Cloud Run (recomendado)
+
+Escala a cero: sin visitas no se paga cómputo. La imagen incluye el encoder recortado y la cabeza, así que el
+arranque no descarga nada de Hugging Face.
+
+1. Crear un proyecto en Google Cloud con facturación activa e instalar `gcloud` (`gcloud auth login`).
+2. Copiar la cabeza exportada a `out_e1_early/head.pth` (no está en git).
+3. `scripts/deploy_cloudrun.sh ID_PROYECTO`. Al terminar imprime la URL pública. Para actualizar, volver a correrlo.
+4. `URL/health` debe responder `"stub": false` y `"encoder_layers": 16`.
+
+- **Recursos:** 4 vCPU y 8 GiB. Medido con 4 hilos y pesos aleatorios del tamaño real (solo el encoder): 40 s de
+  audio tardan ~5 s y llegan a 3.1 GiB; 220 s tardan ~46 s y llegan a 7.1 GiB.
+- **Arranque en frío:** la primera visita tras un rato sin uso espera a que cargue el modelo.
+- **Costo:** el cómputo de una demo entra en la capa gratuita mensual; la imagen (más de 0.5 GB) paga
+  almacenamiento en Artifact Registry. `--max-instances 1` acota el gasto; conviene crear además una alerta de presupuesto.
+- **Baja:** borrar el servicio de Cloud Run y el repositorio de Artifact Registry, o el proyecto entero.
+
 ## Deploy en Hugging Face Spaces (Docker, CPU)
+
+Desde 2026, crear un Space Docker en CPU Basic requiere suscripción PRO.
 
 1. Crear un Space (SDK: Docker) y agregarlo como remoto: `git remote add space https://huggingface.co/spaces/USUARIO/NOMBRE`.
 2. Settings → Variables: `MODEL_REPO`, `MODEL_REVISION` (y `HF_TOKEN` como secret si el repo del modelo es privado).
+   El `config.json` de ese repo debe tener `truncate_encoder: true`: la imagen solo trae las 16 primeras capas.
 3. `git push space main`. El puerto es 7860 (ya configurado en el front-matter y el Dockerfile).
-4. El primer arranque descarga XLS-R (~4 GB); para evitarlo en cada reinicio, descomentar el `RUN` de pre-descarga en el Dockerfile.
-
-CPU free: 2 vCPU / 16 GB. XLS-R-1B fp32 ocupa ~4 GB; esperar decenas de segundos por audio (medir con el benchmark).
 
 ## Limitaciones
 

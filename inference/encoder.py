@@ -24,6 +24,12 @@ class XlsrEncoder:
 
     @classmethod
     def from_pretrained(cls, encoder_id: str, num_layers: int | None = None, pad_to: int | None = None):
+        config = Wav2Vec2Config.from_pretrained(encoder_id)
+        # Un encoder ya recortado no alcanza para mas capas: transformers inventaria pesos
+        # aleatorios y, sin num_layers, la cabeza recibiria menos capas de las que espera.
+        needed = num_layers if num_layers is not None else (pad_to - 1 if pad_to else 0)
+        if config.num_hidden_layers < needed:
+            raise ValueError(f"{encoder_id} tiene {config.num_hidden_layers} capas y se necesitan {needed}")
         kw = {} if num_layers is None else {"num_hidden_layers": num_layers}
         return cls(Wav2Vec2Model.from_pretrained(encoder_id, **kw),
                    Wav2Vec2FeatureExtractor.from_pretrained(encoder_id), num_layers, pad_to)

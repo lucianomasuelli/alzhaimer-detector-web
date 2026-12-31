@@ -6,6 +6,7 @@ import torch
 from inference.config import ModelSpec
 from inference.encoder import XlsrEncoder
 from inference.head import FrozenFeatureHead
+from scripts.bake_encoder import bake
 
 N_FULL, KEEP, HIDDEN = 4, 2, 32       # 4 capas transformer -> 5 hidden states; la cabeza usa [0, 2)
 
@@ -49,3 +50,17 @@ def test_spec_encoder_layers():
     assert ModelSpec(layer_range=[0, 16], truncate_encoder=True).encoder_layers() == 16
     with pytest.raises(ValueError):
         ModelSpec(truncate_encoder=True).encoder_layers()
+
+
+def test_baked_encoder_identical(encoders, tmp_path):
+    """El encoder que se incluye en la imagen (bake_encoder.py) da lo mismo que el completo."""
+    full, _ = encoders
+    spec = ModelSpec(encoder_id=str(tmp_path), n_layers=N_FULL + 1, layer_range=[0, KEEP], truncate_encoder=True)
+    out = tmp_path / "baked"
+    bake(spec, out)
+    baked = XlsrEncoder.from_pretrained(str(out), num_layers=KEEP, pad_to=N_FULL + 1)
+    w = _wave()
+    torch.testing.assert_close(baked.embed(w)[:KEEP], full.embed(w)[:KEEP], rtol=0, atol=0)
+    for layers in (KEEP + 1, None):              # pedir mas capas de las guardadas es un error
+        with pytest.raises(ValueError):
+            XlsrEncoder.from_pretrained(str(out), num_layers=layers, pad_to=N_FULL + 1)
