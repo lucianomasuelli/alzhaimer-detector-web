@@ -4,7 +4,7 @@ import RecordPlugin from "./vendor/wavesurfer-7.12.12/record.esm.js";
 const $ = (id) => document.getElementById(id);
 let blob = null;
 const SECTIONS = ["quality", "result", "profile", "error"];
-const hideResults = () => { SECTIONS.forEach((id) => { $(id).hidden = true; }); $("pauses").innerHTML = ""; };
+const hideResults = () => { SECTIONS.forEach((id) => { $(id).hidden = true; }); pauses.innerHTML = ""; };
 
 fetch("/health").then(r => r.json()).then(h => { $("stub").hidden = !h.stub; }).catch(() => {});
 
@@ -16,6 +16,12 @@ const ws = WaveSurfer.create({
   cursorColor: css.getPropertyValue("--fg").trim(),
 });
 const rec = ws.registerPlugin(RecordPlugin.create({ renderRecordedAudio: false, continuousWaveform: true }));
+
+// La capa de pausas va dentro de la onda (no encima del contenedor) para que ocupe todo su ancho y
+// acompañe el scroll horizontal. WaveSurfer usa shadow DOM: los estilos llegan con ::part (style.css).
+const pauses = document.createElement("div");
+pauses.setAttribute("part", "pauses"); pauses.ariaHidden = "true";
+ws.getWrapper().append(pauses);
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const showTime = () => { $("time").textContent = `${fmt(ws.getCurrentTime())} / ${fmt(ws.getDuration())}`; };
@@ -37,17 +43,31 @@ $("file").onchange = (e) => { const f = e.target.files[0]; if (f) setBlob(f, f.n
 
 rec.on("record-progress", (ms) => { $("time").textContent = fmt(ms / 1000); });
 rec.on("record-end", (b) => {
+  keepAwake(false);
   $("rec").textContent = "● Grabar"; $("rec").classList.remove("recording"); $("file").disabled = false;
   const ext = b.type.includes("mp4") ? ".mp4" : b.type.includes("ogg") ? ".ogg" : ".webm";
   setBlob(b, "grabacion" + ext);
 });
 
+// En el celular la pantalla se apaga sola durante la lectura y puede cortar la grabación.
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on) wakeLock = await navigator.wakeLock?.request("screen");
+    else { const w = wakeLock; wakeLock = null; await w?.release(); }
+  } catch { /* sin soporte o denegado: se graba igual */ }
+}
+
 $("rec").onclick = async () => {
   if (rec.isRecording()) { rec.stopRecording(); return; }
+  if (!navigator.mediaDevices?.getUserMedia) {        // el navegador solo da micrófono en HTTPS o localhost
+    showError("Para grabar hay que abrir la página con HTTPS. También se puede subir un archivo de audio."); return;
+  }
   ws.pause(); ws.empty();
   $("play").disabled = true; $("send").disabled = true; hideResults();
   try {
     await rec.startRecording();
+    await keepAwake(true);
     $("rec").textContent = "■ Detener"; $("rec").classList.add("recording"); $("file").disabled = true;
   } catch (err) { showError("No se pudo acceder al micrófono: " + err.message); }
 };
@@ -139,7 +159,7 @@ function renderProfile(p) {
 
 function markPauses(p, total) {
   const cut = [...p.pauses].map((x) => x.end - x.start).sort((a, b) => b - a)[2] ?? 0;
-  $("pauses").innerHTML = p.pauses.map((x) => `<i class="${x.end - x.start >= cut ? "top" : ""}"
+  pauses.innerHTML = p.pauses.map((x) => `<i part="pause${x.end - x.start >= cut ? " pause-top" : ""}"
     style="left:${x.start / total * 100}%;width:${(x.end - x.start) / total * 100}%"></i>`).join("");
 }
 
